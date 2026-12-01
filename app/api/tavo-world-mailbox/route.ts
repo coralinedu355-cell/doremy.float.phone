@@ -53,14 +53,24 @@ function validSealed(x: unknown): x is Sealed {
     && /^[A-Za-z0-9_-]+$/.test(s.data);
 }
 
+function previewHost(request: NextRequest): boolean {
+  // CONTEXT and DEPLOY_ID are not guaranteed in Netlify function runtime.
+  // Require the explicit Deploy Preview hostname and keep data deploy-scoped.
+  const hostname = request.nextUrl.hostname.toLowerCase();
+  const site = (process.env.SITE_NAME || "doremy-float-phone-omu9").toLowerCase();
+  return /^deploy-preview-[0-9]+--/.test(hostname)
+    && hostname.endsWith("--" + site + ".netlify.app");
+}
 function store() {
-  if (process.env.CONTEXT !== "deploy-preview") throw new Error("Only deploy previews may use this experimental mailbox.");
-  // A deploy-specific store is deliberately ephemeral and isolated: no preview
-  // can access production's blobs. Use the *same preview URL* on both devices.
-  if (!process.env.DEPLOY_ID && !process.env.NETLIFY_BLOBS_CONTEXT) {
-    throw new Error("Netlify deploy-only mailbox is not available on this host.");
-  }
+  // Let the Netlify Blobs SDK obtain deploy identity from the function context.
   return getDeployStore(STORE);
+}
+function storageError(error: unknown): string {
+  const name = error instanceof Error ? error.name : "UnknownError";
+  console.error("[world-mailbox] Blob operation failure type:", name);
+  return name === "MissingBlobsEnvironmentError"
+    ? "blobs_context_missing"
+    : "blobs_access_failed";
 }
 function scoped(prefix: string, id: string, type: "batch" | "receipt"): string {
   return `${prefix}/${type}/${id}`;
@@ -71,6 +81,7 @@ export function OPTIONS() {
 }
 
 export async function GET(request: NextRequest) {
+  if (!previewHost(request)) return json({ ok: false, error: "preview_host_required" }, 403);
   if (!/^[a-f0-9]{64}$/.test((process.env.WORLD_BRIDGE_PAIR_AUTH_DIGEST || "").trim().toLowerCase())) {
     return json({ ok: false, error: "server_pairing_not_configured" }, 503);
   }
@@ -79,7 +90,11 @@ export async function GET(request: NextRequest) {
   const action = request.nextUrl.searchParams.get("action") ?? "health";
   try {
     const blobs = store();
-    if (action === "health") return json({ ok: true, service: "float-tavo-world-mailbox", version: 1, deployIsolated: true });
+    if (action === "health") {
+      // Verify actual access rather than merely constructing a lazy storage client.
+      await blobs.list({ prefix: identity + "/batch/" });
+      return json({ ok: true, service: "float-tavo-world-mailbox", version: 1, deployIsolated: true, storage: "reachable" });
+    }
     if (action === "list") {
       const list = await blobs.list({ prefix: identity + "/batch/" });
       const rows = list.blobs.slice(0, 30).map(x => x.key.slice((identity + "/batch/").length))
@@ -97,12 +112,13 @@ export async function GET(request: NextRequest) {
       return receipt ? json({ ok: true, receipt }) : json({ ok: false, error: "not_found" }, 404);
     }
     return json({ ok: false, error: "unknown_action" }, 400);
-  } catch {
-    return json({ ok: false, error: "mailbox_unavailable" }, 503);
+  } catch (error) {
+    return json({ ok: false, error: storageError(error) }, 503);
   }
 }
 
 export async function POST(request: NextRequest) {
+  if (!previewHost(request)) return json({ ok: false, error: "preview_host_required" }, 403);
   if (!/^[a-f0-9]{64}$/.test((process.env.WORLD_BRIDGE_PAIR_AUTH_DIGEST || "").trim().toLowerCase())) {
     return json({ ok: false, error: "server_pairing_not_configured" }, 503);
   }
@@ -146,7 +162,7 @@ export async function POST(request: NextRequest) {
       return json({ ok: true, id, status });
     }
     return json({ ok: false, error: "unknown_action" }, 400);
-  } catch {
-    return json({ ok: false, error: "mailbox_unavailable" }, 503);
+  } catch (error) {
+    return json({ ok: false, error: storageError(error) }, 503);
   }
 }
