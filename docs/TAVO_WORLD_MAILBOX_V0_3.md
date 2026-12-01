@@ -15,8 +15,8 @@
 
 - 仅使用 **Netlify Deploy Preview**，`@netlify/blobs.getDeployStore` 数据在每个部署中隔离，防止预览改动正式版数据；一个预览部署的云收件箱**不是**长期可用的持久信箱。
 - Tavo / Float 以 **同一个 HTTPS 预览站点** `/api/tavo-world-mailbox` 进行跨 App 交接。Tavo 插件允许 Authorization CORS 预检；不使用内网 Tavo MCP。
-- **秘密配对**：Float 浏览器使用 WebCrypto 生成 32 字节随机值（64 位十六进制），本机保存；Tavo 插件单独保存到本剧情会话变量；Netlify **Deploy Preview 环境**配置同一密钥 `WORLD_BRIDGE_PAIR_SECRET`。没有正确配置就拒绝 HTTP 请求，避免公网任何人随手生成密钥占用站点。
-- 请求必须通过 HTTPS，使用 Bearer 配对密钥；服务端用定长恒时比较验证。密钥绝不提交到 GitHub 或放在 URL 中。
+- **秘密配对**：Float 浏览器使用 WebCrypto 生成 32 字节随机密钥（64 位十六进制），本机保存；Tavo 插件单独保存到本剧情会话变量。Float 同时在本机计算 **SHA-256(\`float-tavo-world-auth-v1:\` + 私钥)**，Netlify **Deploy Preview 环境**只配置该单向摘要 \`WORLD_BRIDGE_PAIR_AUTH_DIGEST\`。服务端和请求仅持有摘要、不知道原始密钥；未配置则拒绝访问，防止公网随意申请云端存储。
+- 请求必须通过 HTTPS，使用 Bearer **授权摘要（不是配对密钥）**；服务端用定长恒时比较验证摘要。真正的配对密钥只留在 Float 和 Tavo 设备，不进入服务器、URL 或 GitHub。
 - 上传前客户端在 Float 本机使用 SHA-256 派生密钥并 AES-256-GCM 加密 JSON；服务端只保存 IV + 密文，不接触明文聊天。
 - 仅限事先经玩家确认的单轮 JSON（格式 `float-tavo-outbox-v1`）。聊天必须含 user/assistant；保留唯一 batch_id，服务端重复 ID 不覆盖。
 - Tavo 领取前解密，重新检查 Tavo 当前 chatId、batch_id、事件结构，用户确认后只追加到已验证的手机 Outbox，不覆盖记忆回廊主存档。
@@ -27,7 +27,7 @@
 
 1. 打开 PR #2 对应 Netlify 预览站点，进入 Float → 设置 → Connections → Tavo 世界同步 → **Float → Tavo 单轮回传测试** → **云端信箱 v0.3**。
 2. 点击「生成专属配对密钥」，将生成的 **64 位密钥**临时复制到私人的密码管理器或安全笔记。
-3. 在 Netlify → Project configuration / Environment variables 添加 `WORLD_BRIDGE_PAIR_SECRET`，值为同一密钥，限定 `Deploy Preview` 环境；不要存到仓库、公开 issue、聊天附件或 screenshot。具体 Netlify 操作及重新部署步骤视站点界面而定。
+3. 点击 Float 页面「复制 Netlify 授权摘要」；在 Netlify → Project configuration / Environment variables 添加 `WORLD_BRIDGE_PAIR_AUTH_DIGEST`，值为**授权摘要**（不是 64 位配对密钥），限定 `Deploy Preview` 环境。原始密钥不允许填到 Netlify 环境变量、GitHub、公开 issue 或聊天附件。配置生效前可能需要重新部署。
 4. 使用 Float 原页面的 HTTPS 信箱地址与该密钥配置 Tavo **独立插件** `Tavo_Float_CloudBridge_v0.3_Experimental.tpg`。
 5. 先在 Float 点击「测试云信箱连接」，再在 Tavo 点击「测试连接」；两端都成功后才能开始投递。
 6. 对 117 会话建立新的单轮聊天/摘要，确认消息不是以前已经归档的 `float_117_1rfol68`；先在 Float 加密投递。
