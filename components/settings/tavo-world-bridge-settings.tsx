@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ChangeEvent, type CSSProperties } from "react";
 import { loadCharacters } from "@/lib/character-storage";
+import { TavoWorldReturnSettings } from "./tavo-world-return-settings";
 import {
   buildWorldBridgeCharacterPrompt,
   clearWorldBridgeSnapshot,
@@ -179,8 +180,9 @@ export function TavoWorldBridgeSettings() {
           </details>
         </div>
       </section>
+      <TavoWorldReturnSettings />
       <p style={note}>
-        注意：iPhone 主屏幕 PWA、Safari 与 Mac 可能使用各自独立的本地存储。导入文件只对当前设备和当前 Float 安装环境生效。切换 Tavo 对话时请重新导出并核对来源。
+        注意：iPhone 主屏幕 PWA、Safari 与 Mac 可能使用各自独立的本地存储.导入文件只对当前设备和当前 Float 安装环境生效。切换 Tavo 对话时请重新导出并核对来源。
       </p>
     </div>
   );
