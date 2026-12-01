@@ -27,6 +27,7 @@ const KV_BACKUP_EXCLUDED_KEYS = [
   // Float cloud/local backups unless an explicit World Bridge sync is built.
   "float_tavo_world_snapshot_v1",
   "float_tavo_world_settings_v1",
+  "float_tavo_world_mailbox_pair_v1",
 ];
 
 // ⚠️ CONTRACT: this list is the single source of truth for BOTH the data
