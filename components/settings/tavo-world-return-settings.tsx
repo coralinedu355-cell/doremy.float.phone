@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type CSSProperties } from "react";
 import { downloadFile } from "@/lib/download-utils";
+import { TavoWorldCloudSender } from "./tavo-world-cloud-sender";
 import { loadWorldBridgeSnapshot } from "@/lib/tavo-world-bridge";
 import {
   buildTavoReturnPackage, listTavoReturnCandidates, readTavoReturnPreview,
@@ -107,6 +108,7 @@ export function TavoWorldReturnSettings() {
         onClick={() => void exportOnce()}>导出单轮回传 JSON</button>
       {error && <div role="alert" style={{ color: "#b44", fontSize: 12 }}>⚠ {error}</div>}
       {notice && <div role="status" style={help}>{notice}</div>}
+      <TavoWorldCloudSender sessionId={sessionId} count={count} storyTime={storyTime} summary={summary} approved={approved} />
       <p style={help}>文件会包含选中私聊的真实文字内容，请勿公开上传。下一步 Mac 可通过专用 MCP 交接器把它追加到记忆回廊原有的手机 Outbox，并通过回执验证。**仅导出文件不算同步成功。**</p>
     </section>
   );
