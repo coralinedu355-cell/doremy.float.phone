@@ -89,6 +89,7 @@ export function TavoWorldCloudSender({ sessionId, count, storyTime, summary, app
       <input style={{ ...base, width: "100%", boxSizing: "border-box", fontSize: 11 }} value={api} readOnly />
       <button type="button" style={btn} onClick={() => void navigator.clipboard.writeText(api)
         .then(() => setNotice("已复制信箱地址。")).catch(() => setError("复制失败。"))}>复制信箱地址</button>
+      <p style={note}>首次测试还需要在 Netlify → Site configuration → Environment variables 中建立仅用于 Deploy Preview 的 <code>WORLD_BRIDGE_PAIR_SECRET</code>，填入与你的 Float 相同的 64 位密钥（不要放进 GitHub、网址或聊天记录）。否则连接测试会提示 <code>server_pairing_not_configured</code>。</p>
       <button type="button" style={btn} disabled={busy || !key} onClick={() => void check()}>① 测试云信箱连接</button>
       <button type="button" style={btn} disabled={busy || !key || !approved || !sessionId || summary.trim().length < 8}
         onClick={() => void send()}>② 加密投递已核对的聊天</button>
