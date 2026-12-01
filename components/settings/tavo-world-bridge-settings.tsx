@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type CSSProperties } from "react";
 import { loadCharacters } from "@/lib/character-storage";
 import {
   buildWorldBridgeCharacterPrompt,
@@ -17,15 +17,15 @@ import {
 
 type FloatActor = { id: string; name: string };
 
-const primaryButton: React.CSSProperties = {
+const primaryButton: CSSProperties = {
   padding: "10px 14px", borderRadius: 12, border: "1px solid rgba(120,120,120,.25)",
   background: "var(--bg-card, rgba(127,127,127,.12))", fontSize: 13,
 };
-const panel: React.CSSProperties = {
+const panel: CSSProperties = {
   padding: 15, border: "1px solid rgba(128,128,128,.18)",
   borderRadius: 16, background: "var(--bg-card, rgba(127,127,127,.05))",
 };
-const note: React.CSSProperties = { fontSize: 12, opacity: .72, lineHeight: 1.65 };
+const note: CSSProperties = { fontSize: 12, opacity: .72, lineHeight: 1.65 };
 
 function displayDate(raw: string): string {
   const time = Date.parse(raw);
@@ -97,14 +97,6 @@ export function TavoWorldBridgeSettings() {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "清除失败。"); }
   }
 
-  async function saveBinding() {
-    if (!selectedActorId || !selectedTavoName || !names.includes(selectedTavoName)) return;
-    await persistSettings({
-      ...settings,
-      bindings: { ...settings.bindings, [selectedActorId]: selectedTavoName },
-    });
-  }
-
   async function unbindActor() {
     const bindings = { ...settings.bindings };
     delete bindings[selectedActorId];
@@ -171,7 +163,7 @@ export function TavoWorldBridgeSettings() {
             </select>
           </label>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <button type="button" style={primaryButton} disabled={busy || !selectedActorId || !(selectedTavoName || currentBoundName)}
+            <button type="button" style={primaryButton} disabled={busy || !snapshot || !selectedActorId || !names.includes(selectedTavoName || currentBoundName)}
               onClick={() => void persistSettings({ ...settings, bindings: { ...settings.bindings, [selectedActorId]: selectedTavoName || currentBoundName } })}>保存绑定</button>
             <button type="button" style={primaryButton} disabled={busy || !currentBoundName} onClick={() => void unbindActor()}>解除绑定</button>
           </div>
