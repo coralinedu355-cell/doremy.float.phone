@@ -50,10 +50,6 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-function numeric(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
 function profiles(snapshot: WorldBridgeSnapshot): Array<Record<string, unknown>> {
   const data = snapshot.bridge.character_profiles;
   return Array.isArray(data) ? data.filter(isObject) : [];
