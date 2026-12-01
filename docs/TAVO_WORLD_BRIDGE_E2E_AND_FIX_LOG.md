@@ -17,7 +17,7 @@
 | C. Float 导入及读取 | Float 预览环境显示 `#117`、46 人、NPC Life 0、Bridge API v6、2027-03-08 09:25、3 正文窗口消息 ID、本地 413.9 KB | **通过** |
 | D. 人物绑定与提示词组装 | 建立 Float 测试人物，绑定 Tavo「柳思思」；在页面看到了身份、声纹、个人稳定特点、记忆、近期状态及 2027-03-08 近期经历 | **界面级通过**；尚未验证实际 API 回答是否参考这些数据 |
 | E. Float 真实聊天 | 用户已在 iPhone Float 预览版成功调用 API，与绑定的柳思思交流；从回复能看出其人物设定 | **通过：人物设定被使用；完整记忆精度尚未核验** |
-| F. Float → Tavo 手机增量 | v0.1 没有 Outbox/结构化回传功能，未建立写入/交接机制 | **未实现**，不能假称闭环 |
+| F. Float → Tavo 手机增量 | v0.2 草案已写入 Float 单轮聊天 JSON 导出、Mac MCP Outbox 交接器（默认 dry-run）及回执可见设计；尚未在 Tavo 真正提交 | **代码已提交，端到端未测试** |
 | G. 记忆回廊归档及正文复用 | 需 F 成功，且记忆回廊能整理一条本次手机增量 | **未测** |
 
 **说明：** NPC Life 为 0 表示本次导出没有已登记的人物生活条目；并不能推断晨间预演没有内容。Tavo 世界快照与 Float 当前会话之间并非实时同步。
@@ -94,3 +94,5 @@
 - **后续**：每完成一个关卡，在此处登记实际时间、测试场景、数据 ID、可见结果及失败原因，不把「方案」写成「已实现」。
 
 - **2026-12-01｜E 实机验收补记**：用户确认 iPhone Float 上真实聊天成功，柳思思回复表现出已有 Tavo 人物设定；不扩张为所有历史记忆均准确。下一目标转入正式 outbox → MCP → 记忆回廊回执。
+
+- **2026-12-01｜F 开发补记（非验收）**：复核 Echo v5.7.25 的 `tavo_social_phone_v1.outbox` 正式 batch：`schema_version=6`、`batch_id`、`status`、`story_time`、`events`、`continuity.recent_chats`；复核记忆回廊 v1.9.52 会监听该 outbox、落 NPC 记忆和近期原文，并写 `receipt`。开发分支新增 `lib/tavo-world-return.ts`、设置页回传出口和 `tools/tavo-world-outbox-submit.py`。下轮测试严格先 dry-run、后用户显式确认写入，再看 Memory Gallery 消费回执；尚未执行真实写入。
