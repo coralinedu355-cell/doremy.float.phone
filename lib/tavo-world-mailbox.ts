@@ -43,6 +43,14 @@ async function aesKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", hash, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 
+export async function pairingAuthDigest(secret: string): Promise<string> {
+  if (!validPairingKey(secret)) throw new Error("配对密钥无效。");
+  // The cloud receives ONLY this one-way authentication digest.
+  // The AES key is independently domain-separated and stays on devices.
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("float-tavo-world-auth-v1:" + secret));
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export async function sealForMailbox(secret: string, payload: unknown): Promise<MailboxEnvelope> {
   if (!validPairingKey(secret)) throw new Error("配对密钥无效。");
   if (!crypto?.subtle) throw new Error("当前网页不支持安全加密，需要 HTTPS。");
@@ -63,7 +71,7 @@ async function callMailbox(secret: string, action: string, options: { method?: "
   const resp = await fetch(url, {
     method: options.method || "GET",
     headers: {
-      "Authorization": "Bearer " + secret,
+      "Authorization": "Bearer " + (await pairingAuthDigest(secret)),
       ...(options.method === "POST" ? { "Content-Type": "application/json" } : {}),
     },
     body: options.method === "POST" ? JSON.stringify({ action, id: options.id, ...(options.payload as object || {}) }) : undefined,
