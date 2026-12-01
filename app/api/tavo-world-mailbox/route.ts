@@ -7,7 +7,6 @@
  * Production or non-Netlify hosting is intentionally disabled in this prototype.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
-import { getDeployStore } from "@netlify/blobs";
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -61,16 +60,21 @@ function previewHost(request: NextRequest): boolean {
   return /^deploy-preview-[0-9]+--/.test(hostname)
     && hostname.endsWith("--" + site + ".netlify.app");
 }
-function store() {
-  // Let the Netlify Blobs SDK obtain deploy identity from the function context.
+async function store() {
+  // Load the SDK inside the request boundary, so import/initialization errors
+  // become diagnostic JSON instead of killing the whole SSR function.
+  const { getDeployStore } = await import("@netlify/blobs");
   return getDeployStore(STORE);
 }
 function storageError(error: unknown): string {
   const name = error instanceof Error ? error.name : "UnknownError";
-  console.error("[world-mailbox] Blob operation failure type:", name);
-  return name === "MissingBlobsEnvironmentError"
-    ? "blobs_context_missing"
-    : "blobs_access_failed";
+  const code = (error && typeof error === "object" && "code" in error)
+    ? String((error as { code?: unknown }).code) : "";
+  // Only log/return safe error CLASS + code. Never dump secret, URL or payload.
+  console.error("[world-mailbox] Blob failure", { name, code });
+  if (name === "MissingBlobsEnvironmentError") return "blobs_context_missing";
+  if (code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND") return "blobs_module_missing";
+  return "blobs_access_failed";
 }
 function scoped(prefix: string, id: string, type: "batch" | "receipt"): string {
   return `${prefix}/${type}/${id}`;
@@ -89,7 +93,7 @@ export async function GET(request: NextRequest) {
   if (!identity) return json({ ok: false, error: "pairing_required" }, 401);
   const action = request.nextUrl.searchParams.get("action") ?? "health";
   try {
-    const blobs = store();
+    const blobs = await store();
     if (action === "health") {
       // Verify actual access rather than merely constructing a lazy storage client.
       await blobs.list({ prefix: identity + "/batch/" });
@@ -138,7 +142,7 @@ export async function POST(request: NextRequest) {
   const id = body.id;
   if (!validId(id)) return json({ ok: false, error: "invalid_id" }, 400);
   try {
-    const blobs = store();
+    const blobs = await store();
     if (action === "put") {
       if (!validSealed(body.envelope)) return json({ ok: false, error: "invalid_envelope" }, 400);
       const key = scoped(identity, id, "batch");
