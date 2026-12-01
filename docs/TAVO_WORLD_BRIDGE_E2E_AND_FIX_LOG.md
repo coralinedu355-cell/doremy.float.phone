@@ -98,3 +98,5 @@
 - **2026-12-01｜F 开发补记（非验收）**：复核 Echo v5.7.25 的 `tavo_social_phone_v1.outbox` 正式 batch：`schema_version=6`、`batch_id`、`status`、`story_time`、`events`、`continuity.recent_chats`；复核记忆回廊 v1.9.52 会监听该 outbox、落 NPC 记忆和近期原文，并写 `receipt`。开发分支新增 `lib/tavo-world-return.ts`、设置页回传出口和 `tools/tavo-world-outbox-submit.py`。下轮测试严格先 dry-run、后用户显式确认写入，再看 Memory Gallery 消费回执；尚未执行真实写入。
 
 - **2026-12-01｜首次反向实机回传观察**：用户在 Mac 执行只读预检显示 `chatId=117` 一致、Outbox 无冲突；随后按明确授权完成测试数据提交。用户观察到记忆回廊进入运行态，柳思思「关联经历」已有新增条目。尚未看到/核实 `batch_id=float_117_1rfol68` 对应的消费回执（status/receipt），也尚未做下一轮正文复用测试。**不要重复执行 --send**。下一验收点：核对该批最终状态、是否分支失效、事件归档及后续正文可见性。
+
+- **2026-12-01｜F 正式验收**：同一批次 `float_117_1rfol68` 经只读 MCP 检查返回 `[已存在] 状态: consumed`；回执 `{consumer:'memory-gallery', events:1, recent_chats:1, continuity_received:true, consumed_at:'2026-12-01T17:08:39.969Z'}`。用户在回廊界面观察到柳思思「关联经历」实际新增。**确认 Float → Tavo Outbox → 记忆回廊消费通过。** 回执显示一组聊天记录，不等于每条消息都进入长期记忆。尚未针对正文进行新事实复用验收，也未从本条回执核实分支失效字段；不能提前宣布 G 全部通过。禁止重复 `--send`。
