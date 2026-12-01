@@ -16,6 +16,7 @@ const PUBLIC_ROUTE_PREFIXES = [
   // Capability-protected HTTPS mailbox for the separately running Tavo app.
   // Must bypass Float session cookies; the route validates its own 256-bit bearer.
   "/api/tavo-world-mailbox/",
+  "/api/tavo-world-runtime/",
   "/api/push/shortcut-commands/result/",
   "/api/push/shortcut-commands/media/",
   // 个人云的离线生成把「代发触发邮件」外包给站点，同样没有登录 cookie，
