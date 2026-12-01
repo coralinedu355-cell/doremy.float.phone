@@ -90,9 +90,13 @@ export function buildTavoReturnPackage(args: {
     throw new Error("需要至少一条玩家消息与一条已发送的角色回复。");
   }
   const [date, time] = storyTime.split(" ");
-  const mapped: PlainMessage[] = messages.map((m, index) => ({
+  // Source sequence is stable across later exports; NEVER reset to 1 for each
+  // batch, or Gallery may reject a newer tail as older than its last one.
+  const sourceHistory = loadChatMessages(args.sessionId);
+  const positionById = new Map(sourceHistory.map((m, index) => [m.id, index + 1]));
+  const mapped: PlainMessage[] = messages.map(m => ({
     id: "float:" + m.id,
-    seq: index + 1,
+    seq: positionById.get(m.id) ?? 0,
     role: m.role as "user" | "assistant",
     sender: m.role === "user" ? "user" : candidate.tavoName,
     content: m.content.trim().slice(0, 2500),
