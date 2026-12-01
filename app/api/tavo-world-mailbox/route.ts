@@ -6,7 +6,7 @@
  * Server sees encrypted envelopes only; a 256-bit secret is the mailbox capability.
  * Production or non-Netlify hosting is intentionally disabled in this prototype.
  */
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { getDeployStore } from "@netlify/blobs";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -26,11 +26,16 @@ type Stored = { id: string; uploadedAt: string; envelope: Sealed };
 const json = (obj: unknown, status = 200) => NextResponse.json(obj, { status, headers: CORS });
 
 function authorization(req: Request): string | null {
+  const configured = (process.env.WORLD_BRIDGE_PAIR_SECRET || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(configured)) return null;
   const auth = req.headers.get("authorization")?.trim() ?? "";
   const match = /^Bearer ([a-f0-9]{64})$/.exec(auth);
   if (!match) return null;
   const raw = Buffer.from(match[1], "hex");
   if (raw.length !== 32 || raw.every(b => b === 0)) return null;
+  // An arbitrary random bearer is NOT sufficient: only the one explicitly
+  // authorized via the Netlify server environment may allocate blob storage.
+  if (!timingSafeEqual(raw, Buffer.from(configured, "hex"))) return null;
   return createHash("sha256").update("float-tavo-bridge-capability-v1:").update(raw).digest("hex");
 }
 
@@ -48,6 +53,7 @@ function validSealed(x: unknown): x is Sealed {
 }
 
 function store() {
+  if (process.env.CONTEXT !== "deploy-preview") throw new Error("Only deploy previews may use this experimental mailbox.");
   // A deploy-specific store is deliberately ephemeral and isolated: no preview
   // can access production's blobs. Use the *same preview URL* on both devices.
   if (!process.env.DEPLOY_ID && !process.env.NETLIFY_BLOBS_CONTEXT) {
@@ -64,6 +70,9 @@ export function OPTIONS() {
 }
 
 export async function GET(request: NextRequest) {
+  if (!/^[a-f0-9]{64}$/.test((process.env.WORLD_BRIDGE_PAIR_SECRET || "").trim().toLowerCase())) {
+    return json({ ok: false, error: "server_pairing_not_configured" }, 503);
+  }
   const identity = authorization(request);
   if (!identity) return json({ ok: false, error: "pairing_required" }, 401);
   const action = request.nextUrl.searchParams.get("action") ?? "health";
@@ -93,6 +102,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!/^[a-f0-9]{64}$/.test((process.env.WORLD_BRIDGE_PAIR_SECRET || "").trim().toLowerCase())) {
+    return json({ ok: false, error: "server_pairing_not_configured" }, 503);
+  }
   const identity = authorization(request);
   if (!identity) return json({ ok: false, error: "pairing_required" }, 401);
   const size = Number(request.headers.get("content-length") ?? 0);
