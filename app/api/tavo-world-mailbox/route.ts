@@ -1,0 +1,139 @@
+/**
+ * World Bridge v0.3 — experimental *deploy-isolated* encrypted mailbox.
+ * No account DB / service-role key / MCP exposed to the browser.
+ *
+ * Netlify Blobs getDeployStore keeps Preview data away from production.
+ * Server sees encrypted envelopes only; a 256-bit secret is the mailbox capability.
+ * Production or non-Netlify hosting is intentionally disabled in this prototype.
+ */
+import { createHash } from "node:crypto";
+import { getDeployStore } from "@netlify/blobs";
+import { NextRequest, NextResponse } from "next/server";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const STORE = "float-tavo-world-bridge-preview-v1";
+const MAX_BODY = 96000;
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Cache-Control": "no-store",
+};
+type Sealed = { version: 1; alg: "AES-GCM"; iv: string; data: string };
+type Stored = { id: string; uploadedAt: string; envelope: Sealed };
+const json = (obj: unknown, status = 200) => NextResponse.json(obj, { status, headers: CORS });
+
+function authorization(req: Request): string | null {
+  const auth = req.headers.get("authorization")?.trim() ?? "";
+  const match = /^Bearer ([a-f0-9]{64})$/.exec(auth);
+  if (!match) return null;
+  const raw = Buffer.from(match[1], "hex");
+  if (raw.length !== 32 || raw.every(b => b === 0)) return null;
+  return createHash("sha256").update("float-tavo-bridge-capability-v1:").update(raw).digest("hex");
+}
+
+function validId(id: unknown): id is string {
+  return typeof id === "string" && /^float_[0-9]{1,12}_[a-z0-9]{4,40}$/.test(id);
+}
+
+function validSealed(x: unknown): x is Sealed {
+  if (!x || typeof x !== "object") return false;
+  const s = x as Partial<Sealed>;
+  return s.version === 1 && s.alg === "AES-GCM"
+    && typeof s.iv === "string" && /^[A-Za-z0-9_-]{16}$/.test(s.iv)
+    && typeof s.data === "string" && s.data.length >= 24 && s.data.length <= 70000
+    && /^[A-Za-z0-9_-]+$/.test(s.data);
+}
+
+function store() {
+  // A deploy-specific store is deliberately ephemeral and isolated: no preview
+  // can access production's blobs. Use the *same preview URL* on both devices.
+  if (!process.env.DEPLOY_ID && !process.env.NETLIFY_BLOBS_CONTEXT) {
+    throw new Error("Netlify deploy-only mailbox is not available on this host.");
+  }
+  return getDeployStore(STORE);
+}
+function scoped(prefix: string, id: string, type: "batch" | "receipt"): string {
+  return `${prefix}/${type}/${id}`;
+}
+
+export function OPTIONS() {
+  return new Response(null, { status: 204, headers: CORS });
+}
+
+export async function GET(request: NextRequest) {
+  const identity = authorization(request);
+  if (!identity) return json({ ok: false, error: "pairing_required" }, 401);
+  const action = request.nextUrl.searchParams.get("action") ?? "health";
+  try {
+    const blobs = store();
+    if (action === "health") return json({ ok: true, service: "float-tavo-world-mailbox", version: 1, deployIsolated: true });
+    if (action === "list") {
+      const list = await blobs.list({ prefix: identity + "/batch/" });
+      const rows = list.blobs.slice(0, 30).map(x => x.key.slice((identity + "/batch/").length))
+        .filter(validId);
+      return json({ ok: true, ids: rows });
+    }
+    const id = request.nextUrl.searchParams.get("id");
+    if (!validId(id)) return json({ ok: false, error: "invalid_id" }, 400);
+    if (action === "item") {
+      const item = await blobs.get(scoped(identity, id, "batch"), { type: "json" }) as Stored | null;
+      return item ? json({ ok: true, item }) : json({ ok: false, error: "not_found" }, 404);
+    }
+    if (action === "receipt") {
+      const receipt = await blobs.get(scoped(identity, id, "receipt"), { type: "json" });
+      return receipt ? json({ ok: true, receipt }) : json({ ok: false, error: "not_found" }, 404);
+    }
+    return json({ ok: false, error: "unknown_action" }, 400);
+  } catch {
+    return json({ ok: false, error: "mailbox_unavailable" }, 503);
+  }
+}
+
+export async function POST(request: NextRequest) {
+  const identity = authorization(request);
+  if (!identity) return json({ ok: false, error: "pairing_required" }, 401);
+  const size = Number(request.headers.get("content-length") ?? 0);
+  if (size > MAX_BODY) return json({ ok: false, error: "payload_too_large" }, 413);
+  const text = await request.text();
+  if (text.length > MAX_BODY) return json({ ok: false, error: "payload_too_large" }, 413);
+  let body: Record<string, unknown>;
+  try {
+    const obj: unknown = JSON.parse(text);
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) throw new Error("json");
+    body = obj as Record<string, unknown>;
+  } catch { return json({ ok: false, error: "invalid_json" }, 400); }
+  const action = body.action;
+  const id = body.id;
+  if (!validId(id)) return json({ ok: false, error: "invalid_id" }, 400);
+  try {
+    const blobs = store();
+    if (action === "put") {
+      if (!validSealed(body.envelope)) return json({ ok: false, error: "invalid_envelope" }, 400);
+      const key = scoped(identity, id, "batch");
+      const exists = await blobs.get(key);
+      if (exists) return json({ ok: true, id, existing: true });
+      await blobs.setJSON(key, {
+        id,
+        uploadedAt: new Date().toISOString(),
+        envelope: body.envelope,
+      } satisfies Stored);
+      return json({ ok: true, id, existing: false });
+    }
+    if (action === "ack") {
+      const status = body.status;
+      if (status !== "consumed" && status !== "error") return json({ ok: false, error: "invalid_status" }, 400);
+      const original = await blobs.get(scoped(identity, id, "batch"));
+      if (!original) return json({ ok: false, error: "not_found" }, 404);
+      await blobs.setJSON(scoped(identity, id, "receipt"), {
+        id, status, updatedAt: new Date().toISOString(),
+      });
+      return json({ ok: true, id, status });
+    }
+    return json({ ok: false, error: "unknown_action" }, 400);
+  } catch {
+    return json({ ok: false, error: "mailbox_unavailable" }, 503);
+  }
+}
