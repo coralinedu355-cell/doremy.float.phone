@@ -26,17 +26,18 @@ type Stored = { id: string; uploadedAt: string; envelope: Sealed };
 const json = (obj: unknown, status = 200) => NextResponse.json(obj, { status, headers: CORS });
 
 function authorization(req: Request): string | null {
-  const configured = (process.env.WORLD_BRIDGE_PAIR_SECRET || "").trim().toLowerCase();
+  // The server knows only a domain-separated AUTH digest, never the AES key.
+  const configured = (process.env.WORLD_BRIDGE_PAIR_AUTH_DIGEST || "").trim().toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(configured)) return null;
   const auth = req.headers.get("authorization")?.trim() ?? "";
   const match = /^Bearer ([a-f0-9]{64})$/.exec(auth);
   if (!match) return null;
   const raw = Buffer.from(match[1], "hex");
   if (raw.length !== 32 || raw.every(b => b === 0)) return null;
-  // An arbitrary random bearer is NOT sufficient: only the one explicitly
-  // authorized via the Netlify server environment may allocate blob storage.
+  // The bearer is SHA-256(auth-domain + private pair key), NOT the secret.
+  // Authorization digest is stored in the Netlify server environment.
   if (!timingSafeEqual(raw, Buffer.from(configured, "hex"))) return null;
-  return createHash("sha256").update("float-tavo-bridge-capability-v1:").update(raw).digest("hex");
+  return createHash("sha256").update("float-tavo-bridge-namespace-v1:").update(raw).digest("hex");
 }
 
 function validId(id: unknown): id is string {
@@ -70,7 +71,7 @@ export function OPTIONS() {
 }
 
 export async function GET(request: NextRequest) {
-  if (!/^[a-f0-9]{64}$/.test((process.env.WORLD_BRIDGE_PAIR_SECRET || "").trim().toLowerCase())) {
+  if (!/^[a-f0-9]{64}$/.test((process.env.WORLD_BRIDGE_PAIR_AUTH_DIGEST || "").trim().toLowerCase())) {
     return json({ ok: false, error: "server_pairing_not_configured" }, 503);
   }
   const identity = authorization(request);
@@ -102,7 +103,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!/^[a-f0-9]{64}$/.test((process.env.WORLD_BRIDGE_PAIR_SECRET || "").trim().toLowerCase())) {
+  if (!/^[a-f0-9]{64}$/.test((process.env.WORLD_BRIDGE_PAIR_AUTH_DIGEST || "").trim().toLowerCase())) {
     return json({ ok: false, error: "server_pairing_not_configured" }, 503);
   }
   const identity = authorization(request);
