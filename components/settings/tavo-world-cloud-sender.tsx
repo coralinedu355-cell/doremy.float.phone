@@ -3,7 +3,7 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import {
   generatePairingKey, getTavoMailboxReceipt, loadPairingKey,
-  MAILBOX_API_PATH, savePairingKey, sendTavoMailbox, testTavoMailbox,
+  MAILBOX_API_PATH, pairingAuthDigest, savePairingKey, sendTavoMailbox, testTavoMailbox,
 } from "@/lib/tavo-world-mailbox";
 import { buildTavoReturnPackage } from "@/lib/tavo-world-return";
 
@@ -20,6 +20,7 @@ const note: CSSProperties = { fontSize: 12, opacity: .7, lineHeight: 1.65 };
 
 export function TavoWorldCloudSender({ sessionId, count, storyTime, summary, approved }: Props) {
   const [key, setKey] = useState("");
+  const [serverDigest, setServerDigest] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -28,6 +29,10 @@ export function TavoWorldCloudSender({ sessionId, count, storyTime, summary, app
   const [showKey, setShowKey] = useState(false);
   const [api, setApi] = useState("");
   useEffect(() => { setKey(loadPairingKey()); setApi(location.origin + MAILBOX_API_PATH); }, []);
+  useEffect(() => {
+    if (!key) { setServerDigest(""); return; }
+    void pairingAuthDigest(key).then(setServerDigest).catch(() => setServerDigest(""));
+  }, [key]);
   async function prepareKey() {
     setError("");
     if (key && !window.confirm("替换配对密钥后，旧的云端待收批次将无法通过新密钥领取。确定要重新生成吗？")) return;
@@ -89,7 +94,14 @@ export function TavoWorldCloudSender({ sessionId, count, storyTime, summary, app
       <input style={{ ...base, width: "100%", boxSizing: "border-box", fontSize: 11 }} value={api} readOnly />
       <button type="button" style={btn} onClick={() => void navigator.clipboard.writeText(api)
         .then(() => setNotice("已复制信箱地址。")).catch(() => setError("复制失败。"))}>复制信箱地址</button>
-      <p style={note}>首次测试还需要在 Netlify → Site configuration → Environment variables 中建立仅用于 Deploy Preview 的 <code>WORLD_BRIDGE_PAIR_SECRET</code>，填入与你的 Float 相同的 64 位密钥（不要放进 GitHub、网址或聊天记录）。否则连接测试会提示 <code>server_pairing_not_configured</code>。</p>
+      <p style={note}>首次测试还需要在 Netlify → Site configuration → Environment variables 中建立仅用于 Deploy Preview 的 <code>WORLD_BRIDGE_PAIR_AUTH_DIGEST</code>，填入下面显示的 **授权摘要**（不能填完整配对密钥；也不要放进 GitHub 或聊天记录）。否则连接测试会提示 <code>server_pairing_not_configured</code>。</p>
+      {key && serverDigest && <div style={{ display: "grid", gap: 7 }}>
+        <label style={note}>服务器授权摘要（只能用于鉴权，不能解密聊天）</label>
+        <input style={{ ...base, width: "100%", boxSizing: "border-box", fontSize: 11 }} value={serverDigest} readOnly />
+        <button type="button" style={btn} onClick={() => void navigator.clipboard.writeText(serverDigest)
+          .then(() => setNotice("已复制服务器授权摘要。请配置到 Netlify Deploy Preview 环境变量。"))
+          .catch(() => setError("复制失败。"))}>复制 Netlify 授权摘要</button>
+      </div>}
       <button type="button" style={btn} disabled={busy || !key} onClick={() => void check()}>① 测试云信箱连接</button>
       <button type="button" style={btn} disabled={busy || !key || !approved || !sessionId || summary.trim().length < 8}
         onClick={() => void send()}>② 加密投递已核对的聊天</button>
