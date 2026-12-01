@@ -45,3 +45,9 @@
 - 任何长期保存、定时同步、自动后台运行或数据迁移。
 
 **仅构建成功或仅云端上传成功都不能算闭环成功。**
+
+## 2026-12-01｜Netlify 预览配置补记
+
+用户已在新版 Netlify Keys and secrets 设置中创建 `WORLD_BRIDGE_PAIR_AUTH_DIGEST`，勾选 Secret；Live app 仅使用无效占位值 `DISABLED_IN_PRODUCTION`，`feat/tavo-world-mailbox-v0-3` 分支使用独立授权摘要。密钥不写入仓库。
+
+新版 Netlify 部署详情页 `•••` 只有「Copy deploy ID」，不可按旧版菜单寻找 Retry deploy。本次在实验分支更新这份测试记录，利用 GitHub 新提交触发 PR #2 的 Deploy Preview 重建，使刚配置的环境变量参与新部署。需在 Netlify 状态为 Ready 后从 Float 端手动点击「测试云信箱连接」确认，不把构建成功误判为信箱可用。
