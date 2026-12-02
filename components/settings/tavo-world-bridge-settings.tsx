@@ -34,6 +34,66 @@ function displayDate(raw: string): string {
   return Number.isFinite(time) ? new Date(time).toLocaleString("zh-CN") : (raw || "未知");
 }
 
+// Read-only browser: render a single selected node, not a second stored database.
+// Pagination prevents a large gallery from mounting thousands of DOM nodes.
+function DynamicWorldInspector({snapshot}:{snapshot:WorldBridgeSnapshot | null}) {
+  const [path,setPath]=useState<string[]>([]);
+  const [page,setPage]=useState(0);
+  const dynamic=snapshot?.dynamic;
+  if (!dynamic) return <section style={panel}><b>动态资料 · v0.6</b><p style={note}>尚无新版动态快照。请通过 Tavo 云桥 v0.6 发布后刷新。</p></section>;
+  const modules: Record<string,unknown> = {
+    "回廊完整人物": dynamic.gallery.characters,
+    "回廊归档资料": dynamic.gallery,
+    "未归档正文": dynamic.unarchived,
+    "生活织网": dynamic.social,
+    "NPC Life": snapshot?.npcLife,
+    "人物引擎": dynamic.characterEngine,
+    "原有 Bridge": snapshot?.bridge,
+  };
+  const record=(v:unknown):v is Record<string,unknown> => !!v && typeof v==="object";
+  let node:unknown=modules;
+  for(const key of path) {node=record(node)&&Object.prototype.hasOwnProperty.call(node,key)?node[key]:undefined;}
+  const keys=record(node)?Object.keys(node):[];
+  const pages=Math.max(1,Math.ceil(keys.length/30));
+  const shownPage=Math.min(page,pages-1);
+  const size=(v:unknown)=>((new TextEncoder().encode(JSON.stringify(v)??"").length)/1024).toFixed(1);
+  const go=(p:string[])=>{setPath(p);setPage(0);};
+  return <section style={panel}>
+    <b>动态资料 · v0.6</b>
+    <p style={note}>仅供玩家核对；不增加模型注入，不复制静态 CHAR / User 人设。当前地址只保留一份已应用世界快照。</p>
+    <div style={{fontSize:13,lineHeight:1.8}}>
+      完整人物记录：{Object.keys(dynamic.gallery.characters as object).length} 条<br/>
+      回廊归档时间：{dynamic.unarchived.archivedThrough||"未提供"}<br/>
+      最新正文时间：{dynamic.unarchived.latestStoryTime||"未提供"}{dynamic.unarchived.latestTimeSourceId?" · #"+dynamic.unarchived.latestTimeSourceId:""}<br/>
+      未归档正文：{dynamic.unarchived.rows.length} 层 · 非闭合正文/OOC 等未选 {dynamic.unarchived.excludedNonClosed} 层<br/>
+      人物引擎：{dynamic.characterEngine?String(dynamic.characterEngine.mode??"已读取"):"无独立存档"}
+    </div>
+    <p style={note}>数据浏览器（原始字段；私密资料仅供玩家查看）</p>
+    {path.length>0&&<div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:8}}>
+      <button type="button" style={primaryButton} onClick={()=>go([])}>返回模块</button>
+      <button type="button" style={primaryButton} onClick={()=>go(path.slice(0,-1))}>上一级</button>
+    </div>}
+    <div style={{...note,overflowWrap:"anywhere"}}>{path.join(" / ")||"全部模块"}</div>
+    {record(node)?<>
+      <div style={{fontSize:12,margin:"8px 0"}}>{keys.length} 项{path.length>0?" · "+size(node)+" KiB":""}</div>
+      <div style={{display:"grid",gap:5}}>
+        {keys.slice(shownPage*30,(shownPage+1)*30).map(key=>{
+          const v=node as Record<string,unknown>;const value=v[key];
+          const label=record(value)?(typeof value.name==="string"?value.name:typeof value.id==="string"?value.id:""):"";
+          return <button key={key} type="button" style={{...primaryButton,textAlign:"left",overflowWrap:"anywhere"}} onClick={()=>go([...path,key])}>
+            {key}{label&&label!==key?" · "+label:""} · {record(value)?Object.keys(value).length+" 项":value==null?"空":typeof value==="string"?value.length+" 字符":String(value)}
+          </button>;
+        })}
+      </div>
+      {pages>1&&<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:8}}>
+        <button type="button" style={primaryButton} disabled={shownPage===0} onClick={()=>setPage(shownPage-1)}>上一页</button>
+        <small>{shownPage+1}/{pages}</small>
+        <button type="button" style={primaryButton} disabled={shownPage+1>=pages} onClick={()=>setPage(shownPage+1)}>下一页</button>
+      </div>}
+    </>:<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:460,overflowY:"auto",fontSize:12}}>{node===undefined?"当前字段不存在":node===null?"尚无数据":typeof node==="string"?node:JSON.stringify(node,null,2)}</pre>}
+  </section>;
+}
+
 export function TavoWorldBridgeSettings() {
   const [snapshot, setSnapshot] = useState<WorldBridgeSnapshot | null>(null);
   const [settings, setSettings] = useState<WorldBridgeSettings>({ enabled: false, bindings: {} });
@@ -68,11 +128,9 @@ export function TavoWorldBridgeSettings() {
     setBusy(true); setNotice(""); setError("");
     try {
       if (file.size > 12_000_000) throw new Error("文件超过 12 MB，已拒绝导入。");
-      const oldChatId = snapshot?.chatId ?? null;
       const result = await importWorldBridgeSnapshot(await file.text());
       refresh();
-      setNotice(`已导入 Tavo 会话 ${result.chatId}（${result.profileCount} 位人物）。`
-        + (oldChatId !== null && oldChatId !== result.chatId ? " 来源会话已改变，已自动关闭提示词注入。" : ""));
+      setNotice(`已导入 Tavo 会话 ${result.chatId}（${result.profileCount} 位人物）。`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "无法导入快照，请检查文件。");
     } finally { setBusy(false); }
@@ -110,9 +168,9 @@ export function TavoWorldBridgeSettings() {
     <div style={{ display: "grid", gap: 14, paddingBottom: 30 }}>
       <div style={panel}>
         <div style={{ fontWeight: 650, fontSize: 16 }}>🌐 Tavo World Bridge</div>
-        <p style={note}>v0.5 技术验证 · 云端快照或手动导入 · 不连接 MCP</p>
+        <p style={note}>v0.6 动态资料 · 云端快照或手动导入 · 不连接 MCP</p>
         <p style={{ fontSize: 13, lineHeight: 1.7 }}>
-          从 Tavo 导入记忆回廊 Bridge 和 NPC Life，查看同步情况，再将指定人物的自身资料选入 Float 聊天提示词。
+          同步并查看完整动态世界资料。本轮保留原有私聊注入，新增资料暂不进入 AI。
         </p>
         <label style={{ ...primaryButton, display: "inline-block", cursor: busy ? "wait" : "pointer" }}>
           {busy ? "处理中…" : "导入世界快照 JSON"}
@@ -121,7 +179,7 @@ export function TavoWorldBridgeSettings() {
         {summary && (
           <button type="button" style={{ ...primaryButton, marginLeft: 8 }} onClick={removeSnapshot} disabled={busy}>清除此设备快照</button>
         )}
-        <p style={note}>手动导入为备用路径，需要 <code>tavo-world-snapshot-v1</code> 文件；云端快照请使用下方 v0.5 区域。</p>
+        <p style={note}>手动导入为备用路径，需要 <code>tavo-world-snapshot-v1</code> 文件；云端快照请使用下方 v0.6 区域。</p>
       </div>
 
       <TavoWorldSnapshotCloud onImported={refresh} />
@@ -143,6 +201,8 @@ export function TavoWorldBridgeSettings() {
           </div>
         )}
       </section>
+
+      <DynamicWorldInspector key={snapshot?.capturedAt??"empty"} snapshot={snapshot} />
 
       <section style={panel}>
         <div style={{ fontWeight: 650, marginBottom: 6 }}>人物绑定与提示词</div>
@@ -184,7 +244,7 @@ export function TavoWorldBridgeSettings() {
       </section>
       <TavoWorldReturnSettings />
       <p style={note}>
-        注意：iPhone 主屏幕 PWA、Safari 与 Mac 可能使用各自独立的本地存储.导入文件只对当前设备和当前 Float 安装环境生效。切换 Tavo 对话时请重新导出并核对来源。
+        注意：iPhone 主屏幕 PWA、Safari 与 Mac 可能使用各自独立的本地存储.导入文件只对当前设备和当前 Float 安装环境生效。不同 Tavo 对话使用独立站点地址，不在当前地址覆盖另一个世界。
       </p>
     </div>
   );
