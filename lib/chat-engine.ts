@@ -6,6 +6,7 @@ import { extractDsmlToolCalls } from "./dsml-tool-calls";
 import { maybeAppendShortcutCapability, maybeAppendPerceptionStatus } from "./offline-shortcut-capability";
 import { maybeBuildStatusInjection } from "./perception/describe";
 import { loadCharacters } from "./character-storage";
+import { buildWorldBridgeCharacterPrompt } from "./tavo-world-bridge";
 import { buildCharacterEconomyContext } from "./economy/character-income";
 import { buildLifePresenceContext } from "./life/life-memory-bridge";
 import { buildScreenEffectPromptHint } from "./chat-screen-effects";
@@ -2067,6 +2068,12 @@ export async function buildChatPromptMessages(
         offlineSummaryTag: preset?.story_summary_tag?.trim() || "summary",
         nativeToolHistory: usesNativeActions,
     });
+    // Experimental Tavo bridge: OFF by default and restricted to explicitly paired
+    // private-chat Character.id. The whole memory bridge is never injected.
+    const tavoWorldPrompt = options?.isolatedPromptContext === true
+        ? ""
+        : buildWorldBridgeCharacterPrompt(character.id, resolvedAppId, !!session.isGroup);
+    if (tavoWorldPrompt) llmMessages.push({ role: "system", content: tavoWorldPrompt });
     if (memoDigest) {
         llmMessages.push({
             role: "system",
