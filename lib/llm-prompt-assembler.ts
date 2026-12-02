@@ -14,7 +14,7 @@ import { formatXiaohongshuShareForPrompt } from "./chat-share";
 import { stripStateAndInnerForPrompt } from "./prompt-sanitizer";
 import { formatPromptTimestamp, getPromptTimestampOptionsForTimeContext, resolvePromptTimeAware, type PromptTimestampOptions } from "./prompt-time";
 import { formatCharacterRelationsForPrompt } from "./character-world-storage";
-import { buildCharacterTimeContext, buildGroupTimeContext, type CharacterTimeContext } from "./character-time";
+import { buildStoryCharacterTimeContext, buildStoryGroupTimeContext, type CharacterTimeContext } from "./character-time";
 import { formatShoppingPaymentRequestHistory } from "./shopping-payment-request";
 import { buildGroupAdminBracketText } from "./group-admin";
 
@@ -303,6 +303,10 @@ function applyTimeContextToMacroEngine(engine: MacroEngine, timeContext: Charact
     engine.characterTime = timeContext.characterTime;
     engine.characterTimeZone = timeContext.characterTimeZone;
     engine.characterWeekday = timeContext.characterWeekday;
+    engine.storyNowIso = timeContext.storyNowIso || "";
+    engine.storyZone = timeContext.storyZone || "";
+    engine.storyTimeText = timeContext.storyTimeText || "";
+    engine.storyWeekday = timeContext.storyWeekday || "";
 }
 
 // ── Helper: normalize role string → LLMMessageRole ──
@@ -627,7 +631,7 @@ export function assemblePromptPayload(input: AssemblerInput): LLMMessage[] {
     const resolvedUserName = userIdentity?.name || userName;
     const blocks: PromptBlock[] = [];
     const timeAware = resolveTimeAware(input.timeAware);
-    const promptTimeContext = input.timeContext ?? buildCharacterTimeContext(character.timeZone);
+    const promptTimeContext = input.timeContext ?? buildStoryCharacterTimeContext(character.timeZone, new Date(), timeAware);
     const promptTimestampOptions = input.promptTimestampOptions
         ?? getPromptTimestampOptionsForTimeContext(promptTimeContext);
 
@@ -1783,8 +1787,8 @@ export function assembleGroupPromptPayload(input: GroupAssemblerInput): LLMMessa
         timeZone: member.character.timeZone,
     }));
     const groupTimeContext = timeAware
-        ? input.timeContext ?? buildGroupTimeContext(groupTimeMembers)
-        : buildGroupTimeContext(groupTimeMembers, new Date(), false);
+        ? input.timeContext ?? buildStoryGroupTimeContext(groupTimeMembers)
+        : buildStoryGroupTimeContext(groupTimeMembers, new Date(), false);
     const groupPromptTimestampOptions = input.promptTimestampOptions
         ?? getPromptTimestampOptionsForTimeContext(groupTimeContext);
     const beforeHistoryDepth = resolveBeforeHistoryDepth(history.length, unifiedRecentItems?.length);
@@ -1879,8 +1883,8 @@ export function assembleGroupPromptPayload(input: GroupAssemblerInput): LLMMessa
         applyTimeContextToMacroEngine(
             engine,
             timeAware
-                ? input.memberTimeContexts?.[char.id] ?? buildCharacterTimeContext(char.timeZone)
-                : buildCharacterTimeContext(char.timeZone, new Date(), false),
+                ? input.memberTimeContexts?.[char.id] ?? buildStoryCharacterTimeContext(char.timeZone)
+                : buildStoryCharacterTimeContext(char.timeZone, new Date(), false),
         );
         engine.description = char.persona ?? "";
         engine.personality = char.personality ?? "";

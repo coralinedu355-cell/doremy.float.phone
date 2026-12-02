@@ -81,7 +81,7 @@ import { parseOfflineResponse, extractThinkingTag, type ParsedOfflineResponse } 
 import { buildProviderRequest, nativeToolProtocolForConfig, toLlmRequestMessages, type LlmRequestMessage, type LlmToolCall } from "./llm-provider-adapter";
 import type { DebugPromptSnapshot } from "./debug-store";
 import { throwIfAborted } from "./abort-utils";
-import { buildCharacterTimeContext, buildGroupTimeContext } from "./character-time";
+import { buildStoryCharacterTimeContext, buildStoryGroupTimeContext } from "./character-time";
 import { getPromptTimestampOptionsForTimeContext } from "./prompt-time";
 
 function stripGroupFinancialActionsForMetadataRepair(text: string): string {
@@ -333,11 +333,11 @@ async function buildGroupChatPromptMessages(
     const allWorldBooks = loadWorldBooks();
 
     const now = new Date();
-    const memberTimeContexts: Record<string, ReturnType<typeof buildCharacterTimeContext>> = {};
+    const memberTimeContexts: Record<string, ReturnType<typeof buildStoryCharacterTimeContext>> = {};
     const memberDataPromises = participantIds.map(async (charId): Promise<GroupMemberData | null> => {
         const character = charMap.get(charId);
         if (!character) return null;
-        const memberTimeContext = buildCharacterTimeContext(character.timeZone, now);
+        const memberTimeContext = buildStoryCharacterTimeContext(character.timeZone, now);
         memberTimeContexts[charId] = memberTimeContext;
         const scheduleSummary = buildCalendarScheduleMarker("character", charId, getWeekStartIso(now));
         const currentSchedule = getCurrentCalendarScheduleForPrompt("character", charId, now);
@@ -378,7 +378,7 @@ async function buildGroupChatPromptMessages(
     const nameToId = new Map<string, string>();
     const memberNames: string[] = [];
     for (const m of members) { nameToId.set(m.character.name, m.character.id); memberNames.push(m.character.name); }
-    const groupTimeContext = buildGroupTimeContext(
+    const groupTimeContext = buildStoryGroupTimeContext(
         members.map(m => ({ name: m.character.name, timeZone: m.character.timeZone })),
         now,
     );
