@@ -1,7 +1,7 @@
 "use client";
 import { useState, type CSSProperties } from "react";
 import { loadPairingKey, pairingAuthDigest, MAILBOX_ENDPOINT } from "@/lib/tavo-world-mailbox";
-import { importWorldBridgeSnapshot, loadWorldBridgeSnapshot, parseWorldBridgeSnapshot, summarizeWorldBridge } from "@/lib/tavo-world-bridge";
+import { importWorldBridgeSnapshot, loadWorldBridgeSettings, loadWorldBridgeSnapshot, parseWorldBridgeSnapshot, summarizeWorldBridge } from "@/lib/tavo-world-bridge";
 
 type Kind = "world" | "echo";
 type Obj = Record<string, unknown>;
@@ -47,7 +47,7 @@ async function pull(kind: Kind, chatId: string): Promise<Preview> {
       const summary=summarizeWorldBridge(snapshot);
       details="人物档案 "+summary.profileCount+"｜NPC Life "+summary.npcLifeCount+"｜归档剧情时间 "+summary.storyTime+"｜旧正文窗口 "+summary.storyWindowCount;
       const d=snapshot.dynamic;
-      details+=d?"\n完整档案 "+count(d.gallery.characters)+"｜未归档正文 "+d.unarchived.rows.length+"｜最新正文时间 "+d.unarchived.latestStoryTime+"\n生活织网 已读｜人物引擎 "+String(d.characterEngine?.mode??"无独立存档"):"\n旧版精简快照（无动态扩展）；请使用云桥 v0.6 发布。";
+      details+=d?"\n完整档案 "+count(d.gallery.characters)+"｜未归档正文 "+d.unarchived.rows.length+"｜最新正文时间 "+d.unarchived.latestStoryTime+"\n生活织网 已读｜人物引擎 "+String(d.characterEngine?.mode??"无独立存档")+"｜Echo 好友 "+(Array.isArray(d.echoContacts)?d.echoContacts.length:"未读取"):"\n旧版精简快照（无动态扩展）；请使用云桥 v0.7 发布。";
     }else{
       if(parsed.format!=="tavo-echo-snapshot-v1"||!isObj(parsed.data)||!Array.isArray(parsed.data.conversations)||!Array.isArray(parsed.data.messages))throw new Error("Echo 快照格式不符。");
       const d=parsed.data;
@@ -58,11 +58,13 @@ async function pull(kind: Kind, chatId: string): Promise<Preview> {
 }
 const btn:CSSProperties={padding:"10px 12px",border:"1px solid rgba(120,120,120,.3)",borderRadius:10,background:"var(--bg-card, rgba(127,127,127,.12))",fontSize:13};
 export function TavoWorldSnapshotCloud({onImported}:{onImported:()=>void}){
-  const [chatId,setChatId]=useState(()=>String(loadWorldBridgeSnapshot()?.chatId??""));
+  const [chatId,setChatId]=useState(()=>String(loadWorldBridgeSettings().worldChatId??loadWorldBridgeSnapshot()?.chatId??""));
   const [busy,setBusy]=useState(false);
   const [preview,setPreview]=useState<Preview|null>(null);
   const [status,setStatus]=useState("");
   async function download(kind:Kind){
+    const pinned=loadWorldBridgeSettings().worldChatId??loadWorldBridgeSnapshot()?.chatId;
+    if(pinned&&String(pinned)!==chatId.trim()){setStatus("⚠ 本地址绑定 #"+pinned+"，不能读取另一世界。");return;}
     setBusy(true);setPreview(null);setStatus("正在下载并解密…");
     try{setPreview(await pull(kind,chatId.trim()));setStatus("已通过 AES-GCM 完整性验证；请与 Tavo 核对 SHA-256 与字节数。");}
     catch(e){setStatus("⚠ "+(e instanceof Error?e.message:"下载失败"));}finally{setBusy(false);}
@@ -85,7 +87,7 @@ export function TavoWorldSnapshotCloud({onImported}:{onImported:()=>void}){
     }catch(e){setStatus("⚠ "+(e instanceof Error?e.message:"导入失败"));}finally{setBusy(false);}
   }
   return <section style={{border:"1px solid rgba(120,120,120,.25)",borderRadius:14,padding:14,display:"grid",gap:10,fontSize:13}}>
-    <b>📦 云端快照｜v0.6 动态资料</b>
+    <b>📦 云端快照｜v0.7 动态资料与好友</b>
     <p style={{fontSize:12,opacity:.75}}>从 Tavo 云端下载已加密的快照。世界快照确认后才应用；Echo 仅核对结构和内容摘要，不写入现有手机数据库。沿用 v0.4 配对密钥。</p>
     <label>目标 Tavo chatId <input style={{...btn,width:"100%",boxSizing:"border-box"}} inputMode="numeric" value={chatId} disabled={busy} onChange={e=>{setChatId(e.target.value);setPreview(null);setStatus("");}}/></label>
     <button type="button" style={btn} disabled={busy||!chatId} onClick={()=>void download("world")}>A 下载动态世界并核对</button>
