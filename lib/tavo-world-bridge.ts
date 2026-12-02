@@ -14,12 +14,28 @@ export const WORLD_BRIDGE_UPDATED_EVENT = "tavo-world-bridge-updated";
 export const WORLD_BRIDGE_FORMAT = "tavo-world-snapshot-v1";
 const MAX_IMPORT_CHARS = 12_000_000;
 
+/** Read-only expanded data, retained once per world. Never injected wholesale. */
+export type DynamicWorldData = {
+  schema: 1;
+  gallery: Record<string, unknown>;
+  social: Record<string, unknown>;
+  characterEngine: Record<string, unknown> | null;
+  unarchived: {
+    rows: Array<{id: string; hash: string; storyTime: string; content: string; metadata: string}>;
+    excludedNonClosed: number;
+    latestStoryTime: string;
+    latestTimeSourceId: string;
+    archivedThrough: string;
+  };
+};
+
 export type WorldBridgeSnapshot = {
   format: typeof WORLD_BRIDGE_FORMAT;
   chatId: number;
   capturedAt: string;
   bridge: Record<string, unknown>;
   npcLife: Record<string, unknown> | null;
+  dynamic?: DynamicWorldData;
 };
 
 export type WorldBridgeSettings = {
@@ -60,6 +76,33 @@ export function worldBridgeProfileNames(snapshot: WorldBridgeSnapshot | null): s
   return [...new Set(profiles(snapshot).map(profile => text(profile.name)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
 }
 
+function parseDynamicWorld(raw: unknown): DynamicWorldData {
+  if (!isObject(raw) || raw.schema !== 1 || !isObject(raw.gallery) ||
+      !isObject(raw.gallery.characters) || !isObject(raw.social) ||
+      !(raw.characterEngine === null || isObject(raw.characterEngine)) ||
+      !isObject(raw.unarchived)) {
+    throw new Error("动态世界快照结构无效，保留原本地快照。");
+  }
+  const u = raw.unarchived;
+  if (!Array.isArray(u.rows) || !Number.isSafeInteger(u.excludedNonClosed) ||
+      Number(u.excludedNonClosed) < 0 ||
+      typeof u.latestStoryTime !== "string" || typeof u.latestTimeSourceId !== "string" ||
+      typeof u.archivedThrough !== "string") {
+    throw new Error("未归档正文窗口结构无效。");
+  }
+  const ids = new Set<string>();
+  for (const row of u.rows) {
+    if (!isObject(row) || typeof row.id !== "string" || !row.id ||
+        ids.has(row.id) || typeof row.hash !== "string" || !row.hash ||
+        typeof row.storyTime !== "string" || typeof row.content !== "string" ||
+        !/<\/content\s*>/i.test(row.content) || typeof row.metadata !== "string") {
+      throw new Error("未归档正文包含无效或重复楼层。");
+    }
+    ids.add(row.id);
+  }
+  return raw as unknown as DynamicWorldData;
+}
+
 export function parseWorldBridgeSnapshot(raw: unknown): WorldBridgeSnapshot {
   if (!isObject(raw) || raw.format !== WORLD_BRIDGE_FORMAT) {
     throw new Error("请选择由 Tavo World Bridge 导出器生成的 tavo-world-snapshot-v1 文件；生活织网单独备份不属于此格式。");
@@ -78,6 +121,7 @@ export function parseWorldBridgeSnapshot(raw: unknown): WorldBridgeSnapshot {
     capturedAt: text(raw.capturedAt),
     bridge: raw.bridge,
     npcLife: isObject(raw.npcLife) ? raw.npcLife : null,
+    ...(raw.dynamic !== undefined ? {dynamic: parseDynamicWorld(raw.dynamic)} : {}),
   };
 }
 
@@ -121,10 +165,15 @@ export async function importWorldBridgeSnapshot(jsonText: string): Promise<World
   if (jsonText.length > MAX_IMPORT_CHARS) throw new Error("快照超过 12 MB，已拒绝导入。");
   const parsed = parseWorldBridgeSnapshot(JSON.parse(jsonText) as unknown);
   const old = loadWorldBridgeSnapshot();
-  // Replacing another Tavo chat must not silently reuse authorizations.
+  // A browser origin owns one Tavo world. Never silently reuse authorizations.
   if (old && old.chatId !== parsed.chatId) {
-    const previous = loadWorldBridgeSettings();
-    await saveWorldBridgeSettings({ enabled: false, bindings: previous.bindings });
+    throw new Error("本地址已绑定另一 Tavo 对话；请使用独立 Float 地址，不覆盖现有世界。");
+  }
+  if (old && Date.parse(old.capturedAt) > Date.parse(parsed.capturedAt)) {
+    throw new Error("快照早于本地版本，已拒绝覆盖。");
+  }
+  if (old?.dynamic && !parsed.dynamic) {
+    throw new Error("现有动态资料不能被旧版精简快照覆盖。");
   }
   await kvSetAsync(SNAPSHOT_KEY, JSON.stringify(parsed));
   broadcast();
