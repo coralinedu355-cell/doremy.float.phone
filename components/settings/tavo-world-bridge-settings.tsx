@@ -5,6 +5,7 @@ import { loadCharacters } from "@/lib/character-storage";
 import { TavoWorldReturnSettings } from "./tavo-world-return-settings";
 import { TavoWorldSnapshotCloud } from "./tavo-world-snapshot-cloud";
 import { TavoWorldPeoplePanel } from "./tavo-world-people-panel";
+import { TavoStoryClockPanel } from "./tavo-story-clock-panel";
 import {
   buildWorldBridgeCharacterPrompt,
   clearWorldBridgeSnapshot,
@@ -170,7 +171,7 @@ export function TavoWorldBridgeSettings() {
     <div style={{ display: "grid", gap: 14, paddingBottom: 30 }}>
       <div style={panel}>
         <div style={{ fontWeight: 650, fontSize: 16 }}>🌐 Tavo World Bridge</div>
-        <p style={note}>v0.7 人物与通讯录 · 云端快照或手动导入 · 不连接 MCP</p>
+        <p style={note}>v0.8 剧情时钟 · 云端快照或手动导入 · 不连接 MCP</p>
         <p style={{ fontSize: 13, lineHeight: 1.7 }}>
           同步并查看完整动态世界资料。本轮保留原有私聊注入，新增资料暂不进入 AI。
         </p>
@@ -204,6 +205,7 @@ export function TavoWorldBridgeSettings() {
         )}
       </section>
 
+      <TavoStoryClockPanel snapshot={snapshot} />
       <TavoWorldPeoplePanel snapshot={snapshot} onChanged={refresh} />
       <DynamicWorldInspector key={snapshot?.capturedAt??"empty"} snapshot={snapshot} />
 
