@@ -4,6 +4,7 @@ import { useEffect, useState, type ChangeEvent, type CSSProperties } from "react
 import { loadCharacters } from "@/lib/character-storage";
 import { TavoWorldReturnSettings } from "./tavo-world-return-settings";
 import { TavoWorldSnapshotCloud } from "./tavo-world-snapshot-cloud";
+import { TavoWorldPeoplePanel } from "./tavo-world-people-panel";
 import {
   buildWorldBridgeCharacterPrompt,
   clearWorldBridgeSnapshot,
@@ -119,6 +120,7 @@ export function TavoWorldBridgeSettings() {
   const names = worldBridgeProfileNames(snapshot);
   const summary = snapshot ? summarizeWorldBridge(snapshot) : null;
   const currentBoundName = settings.bindings[selectedActorId] ?? "";
+  const managed = !!settings.npcKeys?.[selectedActorId] || settings.primaryCharacterId === selectedActorId;
   const preview = selectedActorId ? buildWorldBridgeCharacterPrompt(selectedActorId, "chat", false) : "";
 
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
@@ -168,7 +170,7 @@ export function TavoWorldBridgeSettings() {
     <div style={{ display: "grid", gap: 14, paddingBottom: 30 }}>
       <div style={panel}>
         <div style={{ fontWeight: 650, fontSize: 16 }}>🌐 Tavo World Bridge</div>
-        <p style={note}>v0.6 动态资料 · 云端快照或手动导入 · 不连接 MCP</p>
+        <p style={note}>v0.7 人物与通讯录 · 云端快照或手动导入 · 不连接 MCP</p>
         <p style={{ fontSize: 13, lineHeight: 1.7 }}>
           同步并查看完整动态世界资料。本轮保留原有私聊注入，新增资料暂不进入 AI。
         </p>
@@ -202,6 +204,7 @@ export function TavoWorldBridgeSettings() {
         )}
       </section>
 
+      <TavoWorldPeoplePanel snapshot={snapshot} onChanged={refresh} />
       <DynamicWorldInspector key={snapshot?.capturedAt??"empty"} snapshot={snapshot} />
 
       <section style={panel}>
@@ -220,16 +223,17 @@ export function TavoWorldBridgeSettings() {
             Tavo 人物（精确对应）
             <select style={{ ...primaryButton, display: "block", width: "100%", marginTop: 6 }}
               value={selectedTavoName || (names.includes(currentBoundName) ? currentBoundName : "")}
-              onChange={e => setSelectedTavoName(e.target.value)} disabled={!snapshot}>
+              onChange={e => setSelectedTavoName(e.target.value)} disabled={!snapshot || managed}>
               <option value="">请选择</option>
               {names.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
           </label>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <button type="button" style={primaryButton} disabled={busy || !snapshot || !selectedActorId || !names.includes(selectedTavoName || currentBoundName)}
+            <button type="button" style={primaryButton} disabled={busy || managed || !snapshot || !selectedActorId || !names.includes(selectedTavoName || currentBoundName)}
               onClick={() => void persistSettings({ ...settings, bindings: { ...settings.bindings, [selectedActorId]: selectedTavoName || currentBoundName } })}>保存绑定</button>
-            <button type="button" style={primaryButton} disabled={busy || !currentBoundName} onClick={() => void unbindActor()}>解除绑定</button>
+            <button type="button" style={primaryButton} disabled={busy || managed || !currentBoundName} onClick={() => void unbindActor()}>解除绑定</button>
           </div>
+          {managed&&<p style={note}>此人物使用 v0.7 稳定身份绑定，请在上方「人物与通讯录」管理。主 CHAR 动态注入及回传尚未开放。</p>}
           <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13 }}>
             <input type="checkbox" checked={settings.enabled} disabled={busy || !snapshot || !Object.keys(settings.bindings).length}
               onChange={event => void persistSettings({ ...settings, enabled: event.target.checked })} />
