@@ -338,13 +338,103 @@ function personalRecentLife(profile: Record<string, unknown>): string {
   }).filter(Boolean).join("\n");
 }
 
+/**
+ * v0.7.1 shared read-only view of the latest world snapshot.
+ * Not a model prompt, not a native persona, and never exposed to custom apps
+ * automatically. Consumers must select fields appropriate to the app.
+ */
+export type TavoActorDynamicBase = {
+  chatId: number;
+  capturedAt: string;
+  storyTime: string;
+  name: string;
+};
+export type TavoNpcDynamic = TavoActorDynamicBase & {
+  kind: "npc";
+  galleryKey: string;
+  profileMode: string;
+  npcMemory: string;
+  state: string;
+  stateDate: string;
+  userView: string;
+  relationOther: unknown;
+  npcLife: Record<string, unknown> | null;
+  /** Observer-only: the main CHAR's view of this NPC, not NPC knowledge. */
+  observerCharView: string;
+};
+export type TavoPrimaryDynamic = TavoActorDynamicBase & {
+  kind: "primary";
+  romance: unknown;
+  hisMemory: unknown;
+  relationshipInsights: unknown;
+  sharedVisits: unknown;
+  /** Raw engine state is for inspection, not ready-made behavioral instructions. */
+  characterEngine: Record<string, unknown> | null;
+};
+export type TavoActorDynamic = TavoNpcDynamic | TavoPrimaryDynamic;
+
+function findOwnNpcLife(snapshot: WorldBridgeSnapshot, name: string): Record<string,unknown> | null {
+  if (snapshot.npcLife?.schema !== "lsf_npc_life_v1") return null;
+  const people = snapshot.npcLife.people;
+  if (!isObject(people)) return null;
+  const match = (p: unknown): p is Record<string,unknown> =>
+    isObject(p) && (text(p.name) === name ||
+      (Array.isArray(p.aliases) && p.aliases.some(a => text(a) === name)));
+  if (Object.prototype.hasOwnProperty.call(people,name) && match(people[name])) return people[name];
+  const matches = Object.values(people).filter(match);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+/** Use only explicitly bound identities; never infer from a Float display name. */
+export function readTavoActorDynamic(characterId: string): TavoActorDynamic | null {
+  if (!characterId) return null;
+  const snapshot = loadWorldBridgeSnapshot();
+  const settings = loadWorldBridgeSettings();
+  const d = snapshot?.dynamic;
+  if (!snapshot || !d || (settings.worldChatId && settings.worldChatId !== snapshot.chatId)) return null;
+  const g = d.gallery;
+  const base = {chatId:snapshot.chatId,capturedAt:snapshot.capturedAt,
+    storyTime:d.unarchived.latestStoryTime || text(g.currentTime) || text(snapshot.bridge.story_time)};
+  if (settings.primaryCharacterId === characterId) {
+    const name=text(g.charName);
+    if (!name || name===text(g.userName) || settings.npcKeys?.[characterId]) return null;
+    return {...base,kind:"primary",name,romance:g.romance,hisMemory:g.hisMemory,
+      relationshipInsights:g.relationshipInsights,sharedVisits:g.sharedVisits,
+      characterEngine:d.characterEngine};
+  }
+  const people=g.characters;
+  if (!isObject(people)) return null;
+  let key=settings.npcKeys?.[characterId];
+  if (key) {
+    if (Object.values(settings.npcKeys??{}).filter(k=>k===key).length!==1) return null;
+  } else {
+    // Only legacy pairings that were explicitly confirmed by the user.
+    const boundName=text(settings.bindings[characterId]);
+    if (!boundName) return null;
+    const matches=Object.entries(people).filter(([k,v])=>isObject(v)&&v.kind==="npc"&&text(v.name||k)===boundName);
+    if (matches.length!==1 || Object.values(settings.npcKeys??{}).includes(matches[0][0])) return null;
+    if (Object.entries(settings.bindings).filter(([id,n])=>id!==characterId&&n===boundName).length) return null;
+    key=matches[0][0];
+  }
+  if (!Object.prototype.hasOwnProperty.call(people,key)) return null;
+  const row=people[key];
+  if (!isObject(row)||row.kind!=="npc") return null;
+  const name=text(row.name||key);
+  if (!name||name===text(g.charName)||name===text(g.userName)) return null;
+  const uniqueName=Object.entries(people).filter(([k,v])=>isObject(v)&&v.kind==="npc"&&text(v.name||k)===name).length===1;
+  return {...base,kind:"npc",name,galleryKey:key,
+    profileMode:text(row.profileMode||row.profile_mode)||"full",
+    npcMemory:text(row.npcMemory),state:text(row.state),stateDate:text(row.stateDate),
+    userView:text(row.userView),relationOther:row.relationOther,
+    observerCharView:text(row.charView),
+    npcLife:uniqueName?findOwnNpcLife(snapshot,name):null};
+}
+
 /** Full source for local user inspection only; never called by model prompts. */
 export function readWorldBridgeRawNpcMemory(characterId: string): string {
-  const snapshot = loadWorldBridgeSnapshot();
-  const tavoName = loadWorldBridgeSettings().bindings[characterId];
-  if (!snapshot || !tavoName) return "";
-  const profile = profiles(snapshot).find(item => text(item.name) === tavoName);
-  return profile ? text(profile.npc_memory) : "";
+  const view=readTavoActorDynamic(characterId);
+  // Never present a clipped Bridge preview as a complete original memory.
+  return view?.kind==="npc" ? view.npcMemory : "";
 }
 
 /**
