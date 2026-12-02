@@ -31,7 +31,6 @@
     "test:playful-app-lock": "node scripts/test-playful-app-lock.mjs"
   },
   "dependencies": {
-    "@netlify/blobs": "11.1.12",
     "@gltf-transform/functions": "^4.4.1",
     "@heroicons/react": "^2.2.0",
     "@mdi/js": "^7.4.47",
