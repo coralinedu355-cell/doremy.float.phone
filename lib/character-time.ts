@@ -1,3 +1,5 @@
+import { storyClockNow, STORY_ZONE } from "./tavo-story-clock";
+
 export type CharacterTimeContext = {
   systemTime: string;
   systemWeekday: string;
@@ -7,6 +9,10 @@ export type CharacterTimeContext = {
   characterTimeZone: string;
   timeContext: string;
   hasDifference: boolean;
+  storyNowIso?: string;
+  storyZone?: string;
+  storyTimeText?: string;
+  storyWeekday?: string;
 };
 
 export type GroupTimeMember = {
@@ -112,8 +118,7 @@ export function hasTimeZoneDifference(date: Date, characterTimeZone: string, sys
     || systemParts.minute !== characterParts.minute;
 }
 
-export function buildCharacterTimeContext(timeZone?: string | null, now = new Date(), enabled = true): CharacterTimeContext {
-  const systemTimeZone = getSystemTimeZone();
+export function buildCharacterTimeContext(timeZone?: string | null, now = new Date(), enabled = true, systemTimeZone = getSystemTimeZone()): CharacterTimeContext {
   if (!enabled) {
     return { systemTime: "", systemWeekday: "", systemTimeZone: "", characterTime: "", characterWeekday: "", characterTimeZone: "", timeContext: "全局时间感知已关闭：不要根据系统当前时间推断时段或角色作息，也不要虚构具体时间。", hasDifference: false };
   }
@@ -162,8 +167,7 @@ export function buildCharacterTimeContext(timeZone?: string | null, now = new Da
   };
 }
 
-export function buildGroupTimeContext(members: GroupTimeMember[], now = new Date(), enabled = true): CharacterTimeContext {
-  const systemTimeZone = getSystemTimeZone();
+export function buildGroupTimeContext(members: GroupTimeMember[], now = new Date(), enabled = true, systemTimeZone = getSystemTimeZone()): CharacterTimeContext {
   if (!enabled) {
     return { systemTime: "", systemWeekday: "", systemTimeZone: "", characterTime: "", characterWeekday: "", characterTimeZone: "", timeContext: "全局时间感知已关闭：不要根据系统当前时间推断时段或角色作息，也不要虚构具体时间。", hasDifference: false };
   }
@@ -205,4 +209,24 @@ export function buildGroupTimeContext(members: GroupTimeMember[], now = new Date
     ].join("\n"),
     hasDifference: true,
   };
+}
+
+/** Story-aware prompt adapters only. Scheduling and runtime keep the original clock. */
+function withStoryBasis(context:CharacterTimeContext,now:Date,enabled:boolean):CharacterTimeContext {
+  const storyTimeText=formatZonedChineseDateTime(now,STORY_ZONE),storyWeekday=getZonedWeekday(now,STORY_ZONE);
+  const storyText=context.timeContext
+    .replace(/当前系统时间（权威实时基准）/g,"当前剧情时间（权威叙事基准）")
+    .replace(/当前系统时间/g,"当前剧情时间")
+    .replace(/本轮生成时的真实当前时间/g,"本轮生成时的剧情当前时间")
+    .replace(/系统时间代表同一时刻/g,"剧情基准时间代表同一时刻");
+  return {...context,storyNowIso:now.toISOString(),storyZone:STORY_ZONE,storyTimeText,storyWeekday,
+    timeContext:enabled?storyText+"\n剧情时间与设备现实时间独立；历史消息仍使用旧版存储时间，未转换为剧情时间。不要用这些旧时间戳或原生日程覆盖当前剧情时间。":storyText};
+}
+export function buildStoryCharacterTimeContext(timeZone?:string|null,realNow=new Date(),enabled=true):CharacterTimeContext {
+  const now=storyClockNow(realNow);
+  return now?withStoryBasis(buildCharacterTimeContext(timeZone,now,enabled,STORY_ZONE),now,enabled):buildCharacterTimeContext(timeZone,realNow,enabled);
+}
+export function buildStoryGroupTimeContext(members:GroupTimeMember[],realNow=new Date(),enabled=true):CharacterTimeContext {
+  const now=storyClockNow(realNow);
+  return now?withStoryBasis(buildGroupTimeContext(members,now,enabled,STORY_ZONE),now,enabled):buildGroupTimeContext(members,realNow,enabled);
 }
