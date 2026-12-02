@@ -3,6 +3,7 @@
 import { useEffect, useState, type ChangeEvent, type CSSProperties } from "react";
 import { loadCharacters } from "@/lib/character-storage";
 import { TavoWorldReturnSettings } from "./tavo-world-return-settings";
+import { TavoWorldSnapshotCloud } from "./tavo-world-snapshot-cloud";
 import {
   buildWorldBridgeCharacterPrompt,
   clearWorldBridgeSnapshot,
@@ -109,7 +110,7 @@ export function TavoWorldBridgeSettings() {
     <div style={{ display: "grid", gap: 14, paddingBottom: 30 }}>
       <div style={panel}>
         <div style={{ fontWeight: 650, fontSize: 16 }}>🌐 Tavo World Bridge</div>
-        <p style={note}>v0.1 实验版 · 本机导入 · 不连接 MCP · 不会将快照上传到云端</p>
+        <p style={note}>v0.5 技术验证 · 云端快照或手动导入 · 不连接 MCP</p>
         <p style={{ fontSize: 13, lineHeight: 1.7 }}>
           从 Tavo 导入记忆回廊 Bridge 和 NPC Life，查看同步情况，再将指定人物的自身资料选入 Float 聊天提示词。
         </p>
@@ -120,9 +121,10 @@ export function TavoWorldBridgeSettings() {
         {summary && (
           <button type="button" style={{ ...primaryButton, marginLeft: 8 }} onClick={removeSnapshot} disabled={busy}>清除此设备快照</button>
         )}
-        <p style={note}>需要运行专用只读导出器得到 <code>tavo-world-snapshot-v1</code> 文件；不能直接导入生活织网主存档备份。</p>
+        <p style={note}>手动导入为备用路径，需要 <code>tavo-world-snapshot-v1</code> 文件；云端快照请使用下方 v0.5 区域。</p>
       </div>
 
+      <TavoWorldSnapshotCloud onImported={refresh} />
       {error && <div role="alert" style={{ ...panel, borderColor: "#d66", color: "#b44", fontSize: 13 }}>⚠ {error}</div>}
       {notice && <div role="status" style={{ ...panel, fontSize: 13 }}>{notice}</div>}
 
