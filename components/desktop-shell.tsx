@@ -13,6 +13,7 @@ import { startMomentsService, stopMomentsService } from "@/lib/moments-engine";
 import { bgTimerCleanup } from "@/lib/bg-timer";
 import { PhoneThemeApp } from "@/components/phone-theme-app";
 import { PhoneCharacterApp } from "@/components/phone-character-app";
+import { storyClockNow, STORY_ZONE, STORY_CLOCK_UPDATED_EVENT } from "@/lib/tavo-story-clock";
 import { PhoneSettingsApp } from "@/components/phone-settings-app";
 import { PhoneChatApp } from "@/components/chat/phone-chat-app";
 import { WalletApp } from "@/components/wallet-app";
@@ -771,19 +772,31 @@ function sanitizeDesktopFolders(
 
 function StatusClock() {
   const [label, setLabel] = useState("--:--");
+  const [story, setStory] = useState(false);
 
   useEffect(() => {
     const update = () => {
-      setLabel(
-        new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false })
-      );
+      const current = storyClockNow();
+      setStory(!!current);
+      setLabel((current || new Date()).toLocaleTimeString("zh-CN", {
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+        ...(current ? {timeZone: STORY_ZONE} : {}),
+      }));
     };
     update();
     const timer = window.setInterval(update, 10000);
-    return () => window.clearInterval(timer);
+    window.addEventListener(STORY_CLOCK_UPDATED_EVENT,update);
+    window.addEventListener("focus",update);
+    document.addEventListener("visibilitychange",update);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(STORY_CLOCK_UPDATED_EVENT,update);
+      window.removeEventListener("focus",update);
+      document.removeEventListener("visibilitychange",update);
+    };
   }, []);
 
-  return <span className="status-time">{label}</span>;
+  return <span className="status-time" title={story?"Tavo 剧情时间":"现实时间"}>{label}</span>;
 }
 
 function collectCssOverrides(profile: ThemeProfile): Record<string, string> {
