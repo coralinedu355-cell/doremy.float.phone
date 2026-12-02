@@ -7,6 +7,7 @@
  * Explicit bindings are required; injection is OFF by default.
  */
 import { isKvHydrated, kvGet, kvRemove, kvSetAsync } from "./kv-db";
+import { onStorySnapshotApplied } from "./tavo-story-clock";
 
 const SNAPSHOT_KEY = "float_tavo_world_snapshot_v1";
 const SETTINGS_KEY = "float_tavo_world_settings_v1";
@@ -219,6 +220,10 @@ export async function importWorldBridgeSnapshot(jsonText: string): Promise<World
   // silently authorize a different story on the same browser origin.
   if (!pinned) await saveWorldBridgeSettings({...loadWorldBridgeSettings(),worldChatId:parsed.chatId});
   await kvSetAsync(SNAPSHOT_KEY, JSON.stringify(parsed));
+  // Snapshot is already committed. A clock write failure must not undo it.
+  try {
+    await onStorySnapshotApplied(parsed.chatId, parsed.dynamic?.unarchived.latestStoryTime || text(parsed.bridge.story_time));
+  } catch (err) { console.warn("[Tavo story clock] auto alignment failed; manual alignment available",err); }
   broadcast();
   return summarizeWorldBridge(parsed);
 }
