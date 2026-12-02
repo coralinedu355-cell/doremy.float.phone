@@ -43,8 +43,11 @@ async function pull(kind: Kind, chatId: string): Promise<Preview> {
     if(!isObj(parsed)||parsed.chatId!==Number(chatId)||parsed.capturedAt!==capturedAt)throw new Error("快照内容与外部标识不匹配。");
     let details:string;
     if(kind==="world"){
-      const summary=summarizeWorldBridge(parseWorldBridgeSnapshot(parsed));
-      details="人物档案 "+summary.profileCount+"｜NPC Life "+summary.npcLifeCount+"｜剧情时间 "+summary.storyTime+"｜正文窗口 "+summary.storyWindowCount;
+      const snapshot=parseWorldBridgeSnapshot(parsed);
+      const summary=summarizeWorldBridge(snapshot);
+      details="人物档案 "+summary.profileCount+"｜NPC Life "+summary.npcLifeCount+"｜归档剧情时间 "+summary.storyTime+"｜旧正文窗口 "+summary.storyWindowCount;
+      const d=snapshot.dynamic;
+      details+=d?"\n完整档案 "+count(d.gallery.characters)+"｜未归档正文 "+d.unarchived.rows.length+"｜最新正文时间 "+d.unarchived.latestStoryTime+"\n生活织网 已读｜人物引擎 "+String(d.characterEngine?.mode??"无独立存档"):"\n旧版精简快照（无动态扩展）；请使用云桥 v0.6 发布。";
     }else{
       if(parsed.format!=="tavo-echo-snapshot-v1"||!isObj(parsed.data)||!Array.isArray(parsed.data.conversations)||!Array.isArray(parsed.data.messages))throw new Error("Echo 快照格式不符。");
       const d=parsed.data;
@@ -77,17 +80,18 @@ export function TavoWorldSnapshotCloud({onImported}:{onImported:()=>void}){
       if(!persisted||persisted.chatId!==preview.chatId)throw new Error("本机保存核对失败。");
       const stored=hex(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(persisted))));
       onImported();
+      setPreview(prev=>prev?{...prev,raw:""}:null);
       setStatus("✅ 已导入 "+summary.profileCount+" 位人物；"+(stored===preview.digest?"本机持久化 SHA-256 一致。":"本机重序列化 SHA-256 不同，请核对。"));
     }catch(e){setStatus("⚠ "+(e instanceof Error?e.message:"导入失败"));}finally{setBusy(false);}
   }
   return <section style={{border:"1px solid rgba(120,120,120,.25)",borderRadius:14,padding:14,display:"grid",gap:10,fontSize:13}}>
-    <b>📦 云端快照｜v0.5 技术验证</b>
+    <b>📦 云端快照｜v0.6 动态资料</b>
     <p style={{fontSize:12,opacity:.75}}>从 Tavo 云端下载已加密的快照。世界快照确认后才应用；Echo 仅核对结构和内容摘要，不写入现有手机数据库。沿用 v0.4 配对密钥。</p>
     <label>目标 Tavo chatId <input style={{...btn,width:"100%",boxSizing:"border-box"}} inputMode="numeric" value={chatId} disabled={busy} onChange={e=>{setChatId(e.target.value);setPreview(null);setStatus("");}}/></label>
-    <button type="button" style={btn} disabled={busy||!chatId} onClick={()=>void download("world")}>A 下载世界快照并核对</button>
+    <button type="button" style={btn} disabled={busy||!chatId} onClick={()=>void download("world")}>A 下载动态世界并核对</button>
     <button type="button" style={btn} disabled={busy||!chatId} onClick={()=>void download("echo")}>B 下载 Echo 剧情快照并核对</button>
     {preview&&<pre style={{fontSize:11,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{preview.kind+" | #"+preview.chatId+"\n"+preview.details+"\n明文 "+preview.bytes+" 字节\nSHA-256 "+preview.digest+"\n快照 ID "+preview.id+"\n现实采集 "+new Date(preview.stamp).toLocaleString("zh-CN")}</pre>}
-    {preview?.kind==="world"&&<button type="button" style={btn} disabled={busy} onClick={()=>void apply()}>确认应用世界快照</button>}
+    {preview?.kind==="world"&&preview.raw&&<button type="button" style={btn} disabled={busy} onClick={()=>void apply()}>确认应用世界快照</button>}
     {status&&<p role="status" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{status}</p>}
   </section>;
 }
