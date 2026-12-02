@@ -28,6 +28,10 @@ export class MacroEngine {
     timedWakeIntent: string = "";
     periodCareContext: string = "";
     timeContext: string = "";
+    storyNowIso = "";
+    storyZone = "";
+    storyTimeText = "";
+    storyWeekday = "";
     systemTimeZone: string = "";
     characterTime: string = "";
     characterTimeZone: string = "";
@@ -248,11 +252,13 @@ export class MacroEngine {
 
         // time — shortcut for current datetime like "2026年3月2日15:40"
         if (body === "time") {
+            if (this.storyTimeText) return this.storyTimeText;
             const now = new Date();
             return `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
         }
 
         if (body === "weekday") {
+            if (this.storyWeekday) return this.storyWeekday;
             const weekdays = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
             return weekdays[new Date().getDay()];
         }
@@ -326,10 +332,10 @@ export class MacroEngine {
         // timestamp:FORMAT
         if (body.startsWith("timestamp:")) {
             const format = body.substring(10).trim();
-            return formatTimestamp(format);
+            return formatTimestamp(format, this.storyNowIso, this.storyZone);
         }
         if (body === "timestamp") {
-            return new Date().toISOString();
+            return this.storyNowIso || new Date().toISOString();
         }
 
         // Unrecognized macro — leave as-is (return with braces so it doesn't loop)
@@ -344,19 +350,24 @@ export function postProcessTrim(text: string): string {
 }
 
 /** Simple timestamp formatter. Supports common tokens: YYYY, MM, DD, HH, mm, ss, etc. */
-function formatTimestamp(format: string): string {
-    const now = new Date();
+function formatTimestamp(format: string, storyIso = "", storyZone = ""): string {
+    const date = storyIso ? new Date(storyIso) : new Date();
+    // Shift only the formatting view, not the real runtime clock.
+    const zoned = storyIso && storyZone ? new Intl.DateTimeFormat("en-US",{timeZone:storyZone,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).formatToParts(date) : null;
+    const part=(type:string)=>Number(zoned?.find(p=>p.type===type)?.value);
+    const now = date;
+    const year=zoned?part("year"):now.getFullYear(), month=zoned?part("month"):now.getMonth()+1, day=zoned?part("day"):now.getDate(), hour=zoned?part("hour"):now.getHours(), minute=zoned?part("minute"):now.getMinutes(), second=zoned?part("second"):now.getSeconds();
     const pad = (n: number, len = 2) => String(n).padStart(len, "0");
 
     return format
-        .replace(/YYYY/g, String(now.getFullYear()))
-        .replace(/YY/g, String(now.getFullYear()).slice(-2))
-        .replace(/MM/g, pad(now.getMonth() + 1))
-        .replace(/DD/g, pad(now.getDate()))
-        .replace(/HH/g, pad(now.getHours()))
-        .replace(/hh/g, pad(now.getHours() % 12 || 12))
-        .replace(/mm/g, pad(now.getMinutes()))
-        .replace(/ss/g, pad(now.getSeconds()))
-        .replace(/A/g, now.getHours() >= 12 ? "PM" : "AM")
-        .replace(/a/g, now.getHours() >= 12 ? "pm" : "am");
+        .replace(/YYYY/g, String(year))
+        .replace(/YY/g, String(year).slice(-2))
+        .replace(/MM/g, pad(month))
+        .replace(/DD/g, pad(day))
+        .replace(/HH/g, pad(hour))
+        .replace(/hh/g, pad(hour % 12 || 12))
+        .replace(/mm/g, pad(minute))
+        .replace(/ss/g, pad(second))
+        .replace(/A/g, hour >= 12 ? "PM" : "AM")
+        .replace(/a/g, hour >= 12 ? "pm" : "am");
 }
