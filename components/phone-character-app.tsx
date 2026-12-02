@@ -33,6 +33,7 @@ import {
   type CharacterWorldGroup,
 } from "@/lib/character-world-storage";
 import { WorldTabStrip, WorldCaseSheet, NewWorldSheet } from "@/components/character/world-tabs";
+import { TavoCharacterDynamics } from "@/components/character/tavo-character-dynamics";
 import { RelationLinkDialog, RelationPairSheet } from "@/components/character/relation-dialogs";
 import { loadMomentsConfig, saveMomentsConfig } from "@/lib/moments-storage";
 import type { CanvasBgItem } from "@/lib/character-types";
@@ -2548,6 +2549,8 @@ function CharArchiveView({
           )}
 
         </div>
+
+        {!dummy && !isEditing && <TavoCharacterDynamics key={char.id} characterId={char.id} />}
 
         <div className="char-archive-actions">
           {!dummy && confirmDelete ? (
