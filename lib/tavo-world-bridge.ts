@@ -15,11 +15,13 @@ export const WORLD_BRIDGE_FORMAT = "tavo-world-snapshot-v1";
 const MAX_IMPORT_CHARS = 12_000_000;
 
 /** Read-only expanded data, retained once per world. Never injected wholesale. */
+export type EchoContactEvidence = {name:string;galleryKey:string|null;primary:boolean};
 export type DynamicWorldData = {
   schema: 1;
   gallery: Record<string, unknown>;
   social: Record<string, unknown>;
   characterEngine: Record<string, unknown> | null;
+  echoContacts?: EchoContactEvidence[] | null;
   unarchived: {
     rows: Array<{id: string; hash: string; storyTime: string; content: string; metadata: string}>;
     excludedNonClosed: number;
@@ -42,6 +44,10 @@ export type WorldBridgeSettings = {
   enabled: boolean;
   /** Float Character.id -> EXACT Tavo name (explicit user pairing). */
   bindings: Record<string, string>;
+  /** Stable Gallery identity, keyed by native Float Character.id. */
+  npcKeys?: Record<string,string>;
+  primaryCharacterId?: string;
+  worldChatId?: number;
 };
 
 export type WorldBridgeSummary = {
@@ -82,6 +88,13 @@ function parseDynamicWorld(raw: unknown): DynamicWorldData {
       !(raw.characterEngine === null || isObject(raw.characterEngine)) ||
       !isObject(raw.unarchived)) {
     throw new Error("动态世界快照结构无效，保留原本地快照。");
+  }
+  if (raw.echoContacts !== undefined && raw.echoContacts !== null &&
+    (!Array.isArray(raw.echoContacts) || raw.echoContacts.some(r =>
+      !isObject(r) || typeof r.name !== "string" || !r.name.trim() ||
+      !(r.galleryKey === null || typeof r.galleryKey === "string") || typeof r.primary !== "boolean" ||
+      (r.primary && r.galleryKey !== null)))) {
+    throw new Error("Echo 好友名单结构无效。");
   }
   const u = raw.unarchived;
   if (!Array.isArray(u.rows) || !Number.isSafeInteger(u.excludedNonClosed) ||
@@ -146,7 +159,27 @@ export function loadWorldBridgeSettings(): WorldBridgeSettings {
         if (key && text(val)) bindings[key] = text(val);
       }
     }
-    return { enabled: data.enabled === true, bindings };
+    const npcKeys: Record<string,string> = Object.create(null);
+    if (isObject(data.npcKeys)) {
+      for (const [id,key] of Object.entries(data.npcKeys)) if (id && text(key)) npcKeys[id] = text(key);
+    }
+    const primaryCharacterId = text(data.primaryCharacterId);
+    const worldChatId = Number.isSafeInteger(data.worldChatId) && Number(data.worldChatId)>0 ? Number(data.worldChatId) : undefined;
+    // Resolve names from the current Gallery record; a deleted NPC must not fall
+    // back to a stale name. Legacy explicit name pairings remain for test migration.
+    const snapshot = loadWorldBridgeSnapshot();
+    const people = snapshot?.dynamic?.gallery.characters;
+    for (const [id,key] of Object.entries(npcKeys)) {
+      delete bindings[id];
+      const record = isObject(people) && Object.prototype.hasOwnProperty.call(people,key) ? people[key] : null;
+      if (isObject(record) && record.kind === "npc" && text(record.name || key)) {
+        const name = text(record.name || key);
+        const count = Object.entries(people as Record<string,unknown>).filter(([k,v])=>isObject(v)&&v.kind==="npc"&&text(v.name||k)===name).length;
+        if (count===1 && name!==text(snapshot?.dynamic?.gallery.charName) && name!==text(snapshot?.dynamic?.gallery.userName)) bindings[id]=name;
+      }
+    }
+    if (primaryCharacterId) delete bindings[primaryCharacterId];
+    return { enabled: data.enabled === true, bindings, npcKeys, primaryCharacterId, worldChatId };
   } catch { return { ...DEFAULT_SETTINGS }; }
 }
 
@@ -156,7 +189,10 @@ function broadcast(): void {
 
 export async function saveWorldBridgeSettings(settings: WorldBridgeSettings): Promise<void> {
   if (!isKvHydrated()) throw new Error("本地数据库尚未加载完成，不能保存设置。");
-  await kvSetAsync(SETTINGS_KEY, JSON.stringify(settings));
+  const stored = {...settings, bindings:{...settings.bindings}};
+  for (const id of Object.keys(stored.npcKeys??{})) delete stored.bindings[id];
+  if (stored.primaryCharacterId) delete stored.bindings[stored.primaryCharacterId];
+  await kvSetAsync(SETTINGS_KEY, JSON.stringify(stored));
   broadcast();
 }
 
@@ -166,7 +202,8 @@ export async function importWorldBridgeSnapshot(jsonText: string): Promise<World
   const parsed = parseWorldBridgeSnapshot(JSON.parse(jsonText) as unknown);
   const old = loadWorldBridgeSnapshot();
   // A browser origin owns one Tavo world. Never silently reuse authorizations.
-  if (old && old.chatId !== parsed.chatId) {
+  const pinned = loadWorldBridgeSettings().worldChatId;
+  if ((pinned && pinned !== parsed.chatId) || (old && old.chatId !== parsed.chatId)) {
     throw new Error("本地址已绑定另一 Tavo 对话；请使用独立 Float 地址，不覆盖现有世界。");
   }
   if (old && Date.parse(old.capturedAt) > Date.parse(parsed.capturedAt)) {
@@ -175,6 +212,12 @@ export async function importWorldBridgeSnapshot(jsonText: string): Promise<World
   if (old?.dynamic && !parsed.dynamic) {
     throw new Error("现有动态资料不能被旧版精简快照覆盖。");
   }
+  if (old?.dynamic?.echoContacts !== undefined && parsed.dynamic?.echoContacts === undefined) {
+    throw new Error("已有 v0.7 好友资料，不能用旧版快照覆盖。");
+  }
+  // Persist the world identity separately so clearing a cached snapshot cannot
+  // silently authorize a different story on the same browser origin.
+  if (!pinned) await saveWorldBridgeSettings({...loadWorldBridgeSettings(),worldChatId:parsed.chatId});
   await kvSetAsync(SNAPSHOT_KEY, JSON.stringify(parsed));
   broadcast();
   return summarizeWorldBridge(parsed);
